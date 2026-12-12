@@ -17,11 +17,7 @@ var chatList = [{
 
 var shilaPaintedCount = 0;
 
-var SHILA_CHIPS = [
-    "How much per day?",
-    "Best time to take it",
-    "Resin vs tincture"
-];
+var SHILA_CHIPS = ["What is it?", "How do I take it?", "Health benefits?"];
 
 var SHILA_FONT_HREF = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,500..600,0..100&family=Inter:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap";
 
@@ -1299,7 +1295,11 @@ function createChatWidget() {
         chip.type = "button";
         chip.className = "shila-chip";
         chip.textContent = text;
-        chip.addEventListener("click", function () { sendQuery(text, false); });
+        chip.addEventListener("click", function () {
+            pushNewUserChat(text);
+            submitChat(text);
+            scrollToBottom();
+        });
         chips.appendChild(chip);
     });
     var form = document.createElement("form");
