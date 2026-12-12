@@ -61,6 +61,22 @@ function createNewResponse(extraClass = '') {
     return botResponse;
 }
 
+function isSafeAddToCartUrl(addToCartUrl) {
+    return typeof addToCartUrl === "string"
+        && addToCartUrl.charAt(0) === "/"
+        && addToCartUrl.charAt(1) !== "/"
+        && addToCartUrl.indexOf("@") === -1
+        && addToCartUrl.indexOf("\\") === -1;
+}
+
+function redirectToCart(addToCartUrl) {
+    if (!isSafeAddToCartUrl(addToCartUrl)) {
+        console.warn("Blocked unsafe addToCartUrl:", addToCartUrl);
+        return;
+    }
+    window.location.href = `https://blacklotusshilajit.com${addToCartUrl}`;
+}
+
 function addToCart(addToCartUrl, productName) {
     console.log('addToCartUrl:', addToCartUrl);
     console.log('productName:', productName);
@@ -84,11 +100,11 @@ function addToCart(addToCartUrl, productName) {
             console.error('Error logging click');
         }
         // Redirect after logging
-        window.location.href = `https://blacklotusshilajit.com${urlWithUtm}`;
+        redirectToCart(urlWithUtm);
     }).catch(error => {
         console.error('Error logging click:', error);
         // Redirect even if logging fails
-        window.location.href = `https://blacklotusshilajit.com${urlWithUtm}`;
+        redirectToCart(urlWithUtm);
     });
 }
 
@@ -119,13 +135,13 @@ async function handleStreamResponse(response) {
             const { done, value } = await reader.read();
             if (done) {
                 hideLoadingDots();
-                console.log("Stream done, accumulated response text:", accumulatedResponse);
                 if (accumulatedResponse) {
                     try {
                         let jsonResponse = JSON.parse(accumulatedResponse);
                         handleJSONResponse(jsonResponse, true);
                     } catch (parseError) {
-                        console.error("Error parsing accumulated JSON:", parseError, accumulatedResponse);
+                        console.error("Error parsing accumulated JSON:", parseError);
+                        showErrorBotMessage();
                     }
                 }
                 break;
@@ -136,18 +152,68 @@ async function handleStreamResponse(response) {
         } catch (error) {
             console.error('Error reading stream:', error);
             hideLoadingDots();
+            showErrorBotMessage();
+            break;
         }
     }
 }
 
 
-function handleJSONResponse(jsonResponse, isFinal) {
+function escapeHtml(text) {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function formatBotReplyHtml(text) {
+    const raw = typeof text === "string" ? text : "";
     const linkText = "https://blacklotusshilajit.com/pages/contact-us";
     const aflinkText = "https://af.uppromote.com/black-lotus-shilajit-shop/register";
-    const linkHtml = `<a href="${linkText}" target="_blank" class="chat-link">${linkText}</a>`;
-    const aflinkHtml = `<a href="${aflinkText}" target="_blank" class="chat-link">${aflinkText}</a>`;
-    jsonResponse.response = jsonResponse.response.replace(linkText, linkHtml);
-    jsonResponse.response = jsonResponse.response.replace(aflinkText, aflinkHtml);
+    const linkHtml = `<a href="${linkText}" target="_blank" rel="noopener noreferrer" class="chat-link">${linkText}</a>`;
+    const aflinkHtml = `<a href="${aflinkText}" target="_blank" rel="noopener noreferrer" class="chat-link">${aflinkText}</a>`;
+    return escapeHtml(raw).replace(linkText, linkHtml).replace(aflinkText, aflinkHtml);
+}
+
+function appendProductCard(parent, product) {
+    const productElement = document.createElement("div");
+    productElement.className = "p-2 mt-2 bg-gray-800 text-white dark:bg-gray-800 rounded-lg";
+
+    const nameEl = document.createElement("div");
+    nameEl.textContent = product.name;
+
+    const priceEl = document.createElement("div");
+    priceEl.textContent = "$" + product.price;
+
+    const addButton = document.createElement("button");
+    addButton.className = "add-to-cart";
+    addButton.textContent = "Add to Cart";
+    const addToCartUrl = product.addToCartUrl;
+    const productName = product.name;
+    addButton.addEventListener("click", function () {
+        addToCart(addToCartUrl, productName);
+    });
+
+    productElement.appendChild(nameEl);
+    productElement.appendChild(priceEl);
+    productElement.appendChild(addButton);
+    parent.appendChild(productElement);
+}
+
+function showErrorBotMessage() {
+    chatList.push({
+        role: "bot",
+        text: "Sorry, something went wrong. Please try again."
+    });
+    renderChats();
+    scrollToBottom('conversation-scroll-container');
+}
+
+function handleJSONResponse(jsonResponse, isFinal) {
+    const replyText = typeof jsonResponse.response === "string" ? jsonResponse.response : "";
+    const products = Array.isArray(jsonResponse.products) ? jsonResponse.products : [];
 
     if (isFinal) {
         const convoContainer = document.getElementById("conversation-container");
@@ -157,22 +223,15 @@ function handleJSONResponse(jsonResponse, isFinal) {
     }
 
     const responseElement = createNewResponse(isFinal ? '' : 'partial-response');
-    responseElement.innerHTML = jsonResponse.response;
+    responseElement.innerHTML = formatBotReplyHtml(replyText);
+    products.forEach(product => {
+        appendProductCard(responseElement, product);
+    });
 
     chatList.push({
         role: "bot",
-        text: jsonResponse.response
-    });
-
-    jsonResponse.products.forEach(product => {
-        const productElement = document.createElement("div");
-        productElement.className = "p-2 mt-2 bg-gray-800 text-white dark:bg-gray-800 rounded-lg";
-        productElement.innerHTML = `
-            <div>${product.name}</div>
-            <div>$${product.price}</div>
-            <button class="add-to-cart" onclick="addToCart('${product.addToCartUrl}', '${product.name}')">Add to Cart</button>
-        `;
-        responseElement.appendChild(productElement);
+        text: replyText,
+        products: products
     });
 
     scrollToBottom('conversation-scroll-container');
@@ -200,12 +259,23 @@ async function initiateStreamConnection(url, data) {
     } catch (error) {
         console.error('Error initiating stream:', error);
         hideLoadingDots();
+        showErrorBotMessage();
     }
+}
+
+const maxQueryLength = 2000;
+
+function prepareQuery(text) {
+    if (typeof text !== "string" || !text.trim()) return "";
+    if (text.length > maxQueryLength) return text.slice(0, maxQueryLength);
+    return text;
 }
 
 // Function to submit a chat message and initiate stream connection
 function submitChat(text) {
-    initiateStreamConnection(chatEndpointURL, { query: text });
+    const query = prepareQuery(text);
+    if (!query) return;
+    initiateStreamConnection(chatEndpointURL, { query: query });
 }
 
 // Function to create and append the chat widget
@@ -371,7 +441,7 @@ function createChatWidget() {
             opacity: 0;
             overflow: hidden;
             animation: unravel 0.5s forwards;
-        
+        }
     `;
     document.head.appendChild(styleElement);
 
@@ -404,9 +474,6 @@ function createChatWidget() {
     }
 
     //checkHomepage();
-    var loadingDots = document.createElement("div");
-    loadingDots.setAttribute("id", "loading-dots");
-
     var loadingDots = document.createElement("div");
     loadingDots.id = "loading-dots";
     loadingDots.innerHTML = '<div></div><div></div><div></div>';
@@ -500,7 +567,11 @@ function createChatWidget() {
     chatSendBtn.innerHTML = chatSendSVG;
 
     function processChat() {
-        const chatText = chatInputEl.value;
+        const chatText = prepareQuery(chatInputEl.value);
+        if (!chatText) {
+            chatInputEl.value = "";
+            return;
+        }
         pushNewUserChat(chatText);
         submitChat(chatText);
         chatInputEl.value = "";
@@ -583,12 +654,18 @@ function renderChats() {
     
     chatList.forEach((chat) => {
         var newChat = document.createElement("div");
-        newChat.innerHTML = chat.text; // Use innerHTML to render HTML content
 
         if (chat.role === "bot") {
             newChat.className = "rounded-tl-lg rounded-tr-lg rounded-br-lg p-2 bg-gray-800 text-white dark:bg-gray-800";
+            newChat.innerHTML = formatBotReplyHtml(chat.text);
+            if (Array.isArray(chat.products)) {
+                chat.products.forEach(product => {
+                    appendProductCard(newChat, product);
+                });
+            }
         } else {
             newChat.className = "rounded-tl-lg rounded-tr-lg rounded-bl-lg p-2 bg-gray-100 dark:bg-gray-800";
+            newChat.textContent = chat.text;
         }
         convoContainer.appendChild(newChat);
     })
