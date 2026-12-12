@@ -677,27 +677,64 @@ var SHILA_CSS = `
   #shila-root .shila-scroll{scroll-behavior:auto}
 }
 
+/* Mobile sheet only. Locks the store page while the panel is open. */
+html.shila-scroll-lock,
+html.shila-scroll-lock body{
+  overflow:hidden !important;
+  overscroll-behavior:none !important;
+}
+html.shila-scroll-lock body{
+  position:fixed !important;
+  top:var(--shila-lock-top,0px) !important;
+  left:0 !important;
+  right:0 !important;
+  width:100% !important;
+}
+
 @media (max-width:479px){
   #shila-root{--gap:16px}
-  #shila-root .shila-panel{
-    inset:0;
+  /* Solid sheet behind the visual viewport so the store cannot show through
+     while iOS animates the keyboard. Sits at the panel's bottom edge. */
+  #shila-root[data-state="open"]::before{
+    content:"";
+    position:fixed;
+    left:0;
     right:0;
-    bottom:0;
+    top:var(--shila-vv-bottom,100%);
+    height:100vh;
+    height:100lvh;
+    background:#16130e;
+    z-index:1;
+    pointer-events:auto;
+  }
+  #shila-root .shila-panel{
+    top:0;
+    left:0;
+    right:0;
+    bottom:auto;
     width:100%;
     height:100vh;
     height:100dvh;
     max-height:none;
     border-radius:0 !important;
     border:0;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
     transform-origin:calc(100% - 46px) calc(100% - 46px);
-    --panel-bg:radial-gradient(90% 40% at 0% 0%,rgba(232,203,138,.16),transparent 62%),rgba(22,19,14,.74);
-    background:var(--panel-bg);
+    background:
+      radial-gradient(90% 40% at 0% 0%,rgba(232,203,138,.16),transparent 62%),
+      #16130e;
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
   }
   #shila-root .shila-head{padding-top:max(18px,env(safe-area-inset-top))}
   #shila-root .shila-foot{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+  #shila-root.shila-keyboard .shila-foot{padding-bottom:12px}
   #shila-root .shila-msg{max-width:88%}
   #shila-root .shila-pcard{flex-basis:168px}
-  #shila-root .shila-form input{font-size:16px}
+  #shila-root #shila-input{font-size:16px}
+}
+@media (hover:none) and (pointer:coarse){
+  #shila-root #shila-input{font-size:16px}
 }
 `;
 
@@ -1166,6 +1203,139 @@ function sendQuery(raw, clearInput) {
     scrollToBottom();
 }
 
+var shilaScrollLockState = null;
+var shilaViewportWatching = false;
+
+function isMobileSheet() {
+    return window.matchMedia("(max-width: 479px)").matches;
+}
+
+function skipAutoFocus() {
+    if (isMobileSheet()) return true;
+    return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
+
+function lockPageScroll() {
+    if (shilaScrollLockState) return;
+    var html = document.documentElement;
+    var y = window.scrollY || window.pageYOffset || 0;
+    var x = window.scrollX || window.pageXOffset || 0;
+    shilaScrollLockState = { x: x, y: y };
+    html.style.setProperty("--shila-lock-top", (-y) + "px");
+    html.classList.add("shila-scroll-lock");
+}
+
+function unlockPageScroll() {
+    if (!shilaScrollLockState) return;
+    var saved = shilaScrollLockState;
+    shilaScrollLockState = null;
+    var html = document.documentElement;
+    html.classList.remove("shila-scroll-lock");
+    html.style.removeProperty("--shila-lock-top");
+    window.scrollTo(saved.x, saved.y);
+}
+
+function clearPanelViewportFit() {
+    var panel = document.getElementById("shila-panel");
+    var root = document.getElementById("shila-root");
+    if (panel) {
+        panel.style.top = "";
+        panel.style.right = "";
+        panel.style.bottom = "";
+        panel.style.left = "";
+        panel.style.width = "";
+        panel.style.height = "";
+    }
+    if (root) {
+        root.classList.remove("shila-keyboard");
+        root.style.removeProperty("--shila-vv-bottom");
+    }
+}
+
+function fitPanelToVisualViewport() {
+    var panel = document.getElementById("shila-panel");
+    var root = document.getElementById("shila-root");
+    if (!panel || !root || !isMobileSheet()) return;
+    var vv = window.visualViewport;
+    if (!vv) return;
+    var top = Math.round(vv.offsetTop);
+    var height = Math.round(vv.height);
+    panel.style.left = "0px";
+    panel.style.right = "0px";
+    panel.style.bottom = "auto";
+    panel.style.width = "100%";
+    panel.style.top = top + "px";
+    panel.style.height = height + "px";
+    root.style.setProperty("--shila-vv-bottom", (top + height) + "px");
+    var covered = window.innerHeight - height - top;
+    root.classList.toggle("shila-keyboard", covered > 120);
+}
+
+function onViewportChange() {
+    var root = document.getElementById("shila-root");
+    if (!root || root.dataset.state !== "open" || !isMobileSheet()) return;
+    fitPanelToVisualViewport();
+    scrollToBottom();
+}
+
+function bindViewportWatch() {
+    if (!shilaViewportWatching) {
+        shilaViewportWatching = true;
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", onViewportChange);
+            window.visualViewport.addEventListener("scroll", onViewportChange);
+        }
+        window.addEventListener("resize", onViewportChange);
+    }
+    fitPanelToVisualViewport();
+    scrollToBottom();
+}
+
+function unbindViewportWatch() {
+    if (shilaViewportWatching) {
+        shilaViewportWatching = false;
+        var vv = window.visualViewport;
+        if (vv && typeof vv.removeEventListener === "function") {
+            vv.removeEventListener("resize", onViewportChange);
+            vv.removeEventListener("scroll", onViewportChange);
+        }
+        window.removeEventListener("resize", onViewportChange);
+    }
+    clearPanelViewportFit();
+}
+
+function syncMobileSheet(open) {
+    if (open && isMobileSheet()) {
+        lockPageScroll();
+        bindViewportWatch();
+        return;
+    }
+    unbindViewportWatch();
+    unlockPageScroll();
+}
+
+function touchMayScroll(target) {
+    var node = target;
+    while (node && node !== document.documentElement) {
+        if (node.nodeType === 1) {
+            if (node.tagName === "INPUT" || node.tagName === "TEXTAREA") return true;
+            if (node.classList && (
+                node.classList.contains("shila-scroll") ||
+                node.classList.contains("shila-chips") ||
+                node.classList.contains("shila-cards")
+            )) return true;
+        }
+        node = node.parentNode;
+    }
+    return false;
+}
+
+function onLockedTouchMove(event) {
+    if (!shilaScrollLockState) return;
+    if (touchMayScroll(event.target)) return;
+    event.preventDefault();
+}
+
 function setOpen(open, restoreFocus) {
     var root = document.getElementById("shila-root");
     var panel = document.getElementById("shila-panel");
@@ -1182,9 +1352,16 @@ function setOpen(open, restoreFocus) {
     if (open) {
         var thread = document.getElementById("shila-thread");
         if (thread && !thread.hasChildNodes()) renderChats();
-        if (input) input.focus({ preventScroll: true });
-    } else if (restoreFocus) {
-        launcher.focus({ preventScroll: true });
+        syncMobileSheet(true);
+        if (input && !skipAutoFocus()) {
+            input.focus({ preventScroll: true });
+        } else if (document.activeElement && document.activeElement !== document.body) {
+            document.activeElement.blur();
+        }
+    } else {
+        if (input && document.activeElement === input) input.blur();
+        syncMobileSheet(false);
+        if (restoreFocus) launcher.focus({ preventScroll: true });
     }
 }
 
@@ -1316,6 +1493,10 @@ function createChatWidget() {
     input.placeholder = "Ask Shila anything…";
     input.setAttribute("aria-label", "Message");
     input.enterKeyHint = "send";
+    input.addEventListener("focus", function () {
+        if (!isMobileSheet()) return;
+        onViewportChange();
+    });
     var send = document.createElement("button");
     send.type = "submit";
     send.className = "shila-send";
@@ -1365,6 +1546,17 @@ function createChatWidget() {
         var current = document.getElementById("shila-root");
         if (current && current.dataset.state === "open") setOpen(false, true);
     });
+
+    document.addEventListener("touchmove", onLockedTouchMove, { passive: false });
+
+    var sheetQuery = window.matchMedia("(max-width: 479px)");
+    var onSheetChange = function () {
+        var current = document.getElementById("shila-root");
+        if (!current || current.dataset.state !== "open") return;
+        syncMobileSheet(true);
+    };
+    if (sheetQuery.addEventListener) sheetQuery.addEventListener("change", onSheetChange);
+    else if (sheetQuery.addListener) sheetQuery.addListener(onSheetChange);
 }
 
 function bootShila() {
