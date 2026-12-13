@@ -333,6 +333,7 @@ var SHILA_CSS = `
   z-index:1;
   flex:1;
   min-height:0;
+  min-width:0;
   overflow-y:auto;
   overflow-x:hidden;
   overscroll-behavior:contain;
@@ -436,12 +437,15 @@ var SHILA_CSS = `
   scrollbar-width:none;
   flex:none;
   width:auto;
+  min-width:0;
   align-self:stretch;
 }
 #shila-root .shila-cards::-webkit-scrollbar{display:none;width:0;height:0}
 #shila-root .shila-pcard{
   position:relative;
   flex:0 0 148px;
+  min-width:0;
+  max-width:100%;
   scroll-snap-align:start;
   display:flex;
   flex-direction:column;
@@ -454,13 +458,13 @@ var SHILA_CSS = `
   transition:transform .45s var(--spring),box-shadow .3s;
   color:var(--text);
 }
-#shila-root .shila-pcard:hover{
-  transform:translateY(-2px);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 14px 34px rgba(0,0,0,.36),0 0 0 1px rgba(232,203,138,.28);
-}
 #shila-root .shila-pcard-img{
   position:relative;
   flex:none;
+  width:calc(100% - 12px);
+  max-width:100%;
+  min-width:0;
+  height:auto;
   aspect-ratio:1/1;
   margin:6px 6px 0;
   border-radius:11px;
@@ -484,13 +488,26 @@ var SHILA_CSS = `
   inset:9%;
   width:82%;
   height:82%;
-  max-width:none;
+  max-width:100%;
+  max-height:100%;
+  min-width:0;
   object-fit:contain;
   z-index:1;
   filter:drop-shadow(0 8px 14px rgba(0,0,0,.55));
   transition:transform .6s var(--spring);
 }
-#shila-root .shila-pcard:hover .shila-pcard-img img{transform:scale(1.05)}
+/* A touch that starts on the photo sticks :hover on iOS and would scale the
+   image for the rest of the scroll. Zoom only for a real mouse. */
+#shila-root .shila-pcard:active .shila-pcard-img img{transform:none}
+@media (hover:hover) and (pointer:fine){
+  #shila-root .shila-pcard:hover{
+    transform:translateY(-2px);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 14px 34px rgba(0,0,0,.36),0 0 0 1px rgba(232,203,138,.28);
+  }
+  #shila-root .shila-pcard:hover .shila-pcard-img img{transform:scale(1.05)}
+  #shila-root .shila-pcard:active .shila-pcard-img img,
+  #shila-root .shila-pcard:active:hover .shila-pcard-img img{transform:none}
+}
 #shila-root .shila-ph{
   position:relative;
   z-index:3;
